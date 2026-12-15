@@ -32,7 +32,7 @@ const BAND_BOTTOM := 840.0
 const FEATURES := {
 	"match": {"level": 2, "name": "Match colors", "text": "Each pup only loves the sweetheart with the same coat and tag."},
 	"crate": {"level": 3, "name": "Crates", "text": "Heavy crates drop when you dig under them. Push them aside."},
-	"spikes": {"level": 4, "name": "Spikes", "text": "Pink spikes hurt. Keep every pup away from them."},
+	"spikes": {"level": 4, "name": "Spikes", "text": "Steel spikes hurt. Keep every pup away from them."},
 	"boulder": {"level": 5, "name": "Boulders", "text": "Rocks roll downhill and can plug your tunnel."},
 	"bedrock": {"level": 6, "name": "Bedrock", "text": "Grey stone can't be dug. Tunnel around it."},
 	"slider": {"level": 8, "name": "Sliding glass", "text": "This glass glides back and forth. Time the drop!"},
