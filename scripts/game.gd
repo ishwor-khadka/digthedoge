@@ -421,6 +421,7 @@ func _card_text(col: VBoxContainer, text: String) -> void:
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size = Vector2(500, 0)
 	l.add_theme_font_size_override("font_size", 30)
+	Palette.fit_font(l, 30)
 	l.add_theme_color_override("font_color", Palette.INK)
 	l.add_theme_constant_override("outline_size", 0)
 	col.add_child(l)
@@ -459,6 +460,7 @@ func _label(parent: Control, text: String, rect: Rect2, font_size: int, outline 
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.add_theme_font_size_override("font_size", font_size)
 	l.add_theme_constant_override("outline_size", outline)
+	Palette.fit_font(l, font_size)
 	parent.add_child(l)
 	return l
 
