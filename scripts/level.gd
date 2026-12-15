@@ -1,39 +1,48 @@
 class_name Level
 extends Node2D
-## One playable puzzle: diggable terrain, obstacles and the two pups.
-## Drag to dig. The hero pup rolls under gravity; touching the girl pup wins,
-## touching spikes or leaving the dig site loses. Emits won/lost once.
+## One playable puzzle: diggable terrain, obstacles and pairs of pups.
+## Drag to dig. Hero pups roll under gravity. A hero touching the sweetheart
+## with the same coat color reunites that pair; all pairs reunited wins.
+## A wrong-color match, spikes, or leaving the dig site loses.
+## Emits won/lost once.
 
 signal won
 signal lost(reason: String)
+signal pair_reunited(done: int, total: int)
 
 const PUP_R := 28.0
 const DIG_R := 36.0
 const OUT_MARGIN := 120.0
 
 var data: Dictionary
-var hero_skin := 0
 var terrain: Terrain
-var hero: RigidBody2D
-var hero_face: DogeFace
-var girl_face: DogeFace
+var heroes: Array[RigidBody2D] = []
+var reunited := 0
 var finished := false
 
 var _last_dig: Variant = null
+var _last_dig_ms := 0
+var _movers: Array = []  # [AnimatableBody2D, kind, params, phase]
+var _time := 0.0
 var _cursor: Prop
 var _crumbs: CPUParticles2D
 var _lose_reason := ""
 
 
-func setup(level_data: Dictionary, skin: int) -> Level:
+func setup(level_data: Dictionary) -> Level:
 	data = level_data
-	hero_skin = skin
 	return self
+
+
+func total_pairs() -> int:
+	return data["pairs"].size()
 
 
 func _ready() -> void:
 	terrain = Terrain.new()
 	add_child(terrain)
+	for blob in data.get("bedrock", []):
+		terrain.add_bedrock(blob)
 	for b in data.get("bars", []):
 		_add_bar(b[0], b[1], b[2])
 	for c in data.get("crates", []):
@@ -44,11 +53,15 @@ func _ready() -> void:
 		_add_spikes(s[0], s[1])
 	for w in data.get("seesaws", []):
 		_add_seesaw(w[0], w[1])
-	var girl_skin: int = data.get("girl_skin", 1)
-	if girl_skin == hero_skin:
-		girl_skin = (girl_skin + 1) % Palette.SKINS.size()
-	_add_girl(data["girl"], girl_skin)
-	_add_hero(data["hero"])
+	for s in data.get("sliders", []):
+		_add_slider(s[0], s[1], s[2], s[3])
+	for s in data.get("spinners", []):
+		_add_spinner(s[0], s[1], s[2])
+	for s in data.get("saws", []):
+		_add_saw(s[0], s[1], s[2])
+	for pair in data["pairs"]:
+		_add_girl(pair[1], pair[2])
+		_add_hero(pair[0], pair[2])
 	terrain.flush()
 
 	_cursor = Prop.new("ring", Vector2(DIG_R, 0))
@@ -71,48 +84,74 @@ func _unhandled_input(event: InputEvent) -> void:
 		_dig_to(make_input_local(event).position)
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
+	_time += delta
+	for m in _movers:
+		var body: AnimatableBody2D = m[0]
+		var p: Array = m[2]
+		match m[1]:
+			"slide":  # p = [center, travel, speed]
+				body.position = p[0] + Vector2(sin(_time * p[2] + m[3]) * p[1], 0)
+			"spin":   # p = [speed]
+				body.rotation += p[0] * delta
+			"saw":
+				body.position = p[0] + Vector2(sin(_time * p[2] + m[3]) * p[1], 0)
+				body.rotation += 9.0 * delta
 	if finished:
 		return
-	var p := hero.global_position
-	if p.y > Terrain.H + OUT_MARGIN or p.x < -OUT_MARGIN or p.x > Terrain.W + OUT_MARGIN:
-		_lose("Your pup rolled out of the dig site!")
+	for hero in heroes:
+		var p := hero.global_position
+		if p.y > Terrain.H + OUT_MARGIN or p.x < -OUT_MARGIN or p.x > Terrain.W + OUT_MARGIN:
+			_lose(hero, "A pup rolled out of the dig site!")
+			return
 
 
 func _dig_to(p: Vector2) -> void:
+	var removed := false
+	var now := Time.get_ticks_msec()
+	var speed := 0.0
 	if _last_dig == null:
-		terrain.dig(p, DIG_R)
+		removed = terrain.dig(p, DIG_R)
 	else:
 		var from: Vector2 = _last_dig
+		speed = from.distance_to(p) / maxf(0.008, (now - _last_dig_ms) / 1000.0)
 		var steps := maxi(1, ceili(from.distance_to(p) / (DIG_R * 0.35)))
 		for i in range(1, steps + 1):
-			terrain.dig(from.lerp(p, float(i) / steps), DIG_R)
+			removed = terrain.dig(from.lerp(p, float(i) / steps), DIG_R) or removed
 	_last_dig = p
+	_last_dig_ms = now
+	# Sound/haptics only while actually cutting dirt; scraping through an open
+	# tunnel stays quiet.
+	if removed:
+		Feedback.dig(maxf(speed, 300.0))
+	_crumbs.emitting = removed
 	_cursor.position = p
 	_cursor.visible = true
 	_crumbs.position = p
-	_crumbs.emitting = true
 
 
 func _stop_dig() -> void:
 	_last_dig = null
 	_cursor.visible = false
 	_crumbs.emitting = false
+	Feedback.dig(0.0)
 
 
 # --- pups -------------------------------------------------------------------
 
-func _add_hero(pos: Vector2) -> void:
-	hero = RigidBody2D.new()
+func _add_hero(pos: Vector2, skin: int) -> void:
+	var hero := RigidBody2D.new()
+	hero.set_meta("skin", skin)
 	hero.position = pos
 	hero.can_sleep = false
 	hero.angular_damp = 1.0
 	hero.continuous_cd = RigidBody2D.CCD_MODE_CAST_SHAPE
 	hero.physics_material_override = _material(0.6, 0.2)
 	_add_shape(hero, _circle(PUP_R))
-	hero_face = DogeFace.new().configure(hero_skin, false, PUP_R)
-	hero.add_child(hero_face)
+	hero.set_meta("face", DogeFace.new().configure(skin, false, PUP_R))
+	hero.add_child(hero.get_meta("face"))
 	add_child(hero)
+	heroes.append(hero)
 	terrain.dig(pos, PUP_R + 5)
 
 
@@ -120,40 +159,56 @@ func _add_girl(pos: Vector2, skin: int) -> void:
 	var body := StaticBody2D.new()
 	body.position = pos
 	_add_shape(body, _circle(PUP_R))
-	girl_face = DogeFace.new().configure(skin, true, PUP_R)
-	body.add_child(girl_face)
+	var face := DogeFace.new().configure(skin, true, PUP_R)
+	body.add_child(face)
 	var area := Area2D.new()
 	_add_shape(area, _circle(PUP_R + 8))
-	area.body_entered.connect(_on_girl_touched)
+	area.body_entered.connect(_on_girl_touched.bind(skin, face))
 	body.add_child(area)
 	add_child(body)
 	terrain.dig(pos, PUP_R + 6)
 
 
-func _on_girl_touched(body: Node) -> void:
-	if body != hero or finished:
+func _on_girl_touched(body: Node, skin: int, girl_face: DogeFace) -> void:
+	if finished or not _is_hero(body) or body.freeze:
 		return
-	finished = true
-	_stop_dig()
-	hero.set_deferred("freeze", true)
-	hero_face.mood = DogeFace.Mood.LOVE
+	if body.get_meta("skin") != skin:
+		Feedback.play("wrong")
+		Feedback.buzz(220, 0.9)
+		_lose(body, "Wrong match! Each pup needs the same-colored sweetheart.")
+		return
+	body.set_deferred("freeze", true)
+	body.get_meta("face").mood = DogeFace.Mood.LOVE
 	girl_face.mood = DogeFace.Mood.LOVE
-	_burst_hearts((hero.global_position + girl_face.global_position) / 2.0)
-	get_tree().create_timer(1.1).timeout.connect(_emit_won)
+	_burst_hearts((body.global_position + girl_face.global_position) / 2.0)
+	reunited += 1
+	# Rising pitch per pair: each reunion feels like progress.
+	Feedback.play("meet", 1.0 + 0.08 * (reunited - 1))
+	Feedback.buzz(60, 0.8)
+	get_tree().create_timer(0.1).timeout.connect(Feedback.buzz.bind(40, 0.5))
+	pair_reunited.emit(reunited, total_pairs())
+	if reunited == total_pairs():
+		finished = true
+		_stop_dig()
+		get_tree().create_timer(1.1).timeout.connect(_emit_won)
 
 
 func _on_hazard(body: Node) -> void:
-	if body == hero:
-		_lose("Ouch! Steer clear of the spikes.")
+	if _is_hero(body):
+		_lose(body, "Ouch! Steer clear of the spikes.")
 
 
-func _lose(reason: String) -> void:
+func _is_hero(body: Node) -> bool:
+	return body is RigidBody2D and body in heroes
+
+
+func _lose(hero: RigidBody2D, reason: String) -> void:
 	if finished:
 		return
 	finished = true
 	_stop_dig()
 	_lose_reason = reason
-	hero_face.mood = DogeFace.Mood.DIZZY
+	hero.get_meta("face").mood = DogeFace.Mood.DIZZY
 	get_tree().create_timer(0.9).timeout.connect(_emit_lost)
 
 
@@ -224,6 +279,55 @@ func _add_seesaw(pivot: Vector2, length: float) -> void:
 	add_child(joint)
 	joint.node_a = joint.get_path_to(anchor)
 	joint.node_b = joint.get_path_to(plank)
+
+
+func _add_slider(center: Vector2, length: float, travel: float, speed: float) -> void:
+	var body := _mover(center, "slide", [center, travel, speed])
+	_add_shape(body, _rect(Vector2(length, 20)))
+	body.add_child(Prop.new("glass", Vector2(length, 20)))
+	body.add_child(Prop.new("arrows", Vector2(length, 20)))
+	var k := -travel - length / 2.0
+	while k <= travel + length / 2.0:
+		terrain.dig(center + Vector2(k, 0), 26)
+		k += 20.0
+	var track := Prop.new("track", Vector2(travel * 2.0 + length, 0))
+	track.position = center
+	add_child(track)
+	move_child(track, 1)
+
+
+func _add_spinner(center: Vector2, length: float, speed: float) -> void:
+	terrain.dig(center, length / 2.0 + 18.0)
+	var body := _mover(center, "spin", [speed])
+	_add_shape(body, _rect(Vector2(length, 18)))
+	body.add_child(Prop.new("glass", Vector2(length, 18)))
+	body.add_child(Prop.new("bolt"))
+
+
+func _add_saw(center: Vector2, travel: float, speed: float) -> void:
+	var k := -travel
+	while k <= travel:
+		terrain.dig(center + Vector2(k, 0), 34)
+		k += 20.0
+	var track := Prop.new("track", Vector2(travel * 2.0 + 60, 0))
+	track.position = center
+	add_child(track)
+	var body := _mover(center, "saw", [center, travel, speed])
+	_add_shape(body, _circle(26))
+	body.add_child(Prop.new("saw", Vector2(28, 0)))
+	var area := Area2D.new()
+	_add_shape(area, _circle(30))
+	area.body_entered.connect(_on_hazard)
+	body.add_child(area)
+
+
+func _mover(pos: Vector2, kind: String, params: Array) -> AnimatableBody2D:
+	var body := AnimatableBody2D.new()
+	body.position = pos
+	body.sync_to_physics = true
+	add_child(body)
+	_movers.append([body, kind, params, randf() * TAU if kind != "spin" else 0.0])
+	return body
 
 
 # --- effects ----------------------------------------------------------------

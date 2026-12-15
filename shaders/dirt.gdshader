@@ -8,6 +8,8 @@ uniform float cell = 8.0;
 uniform vec3 soil_a : source_color = vec3(0.70, 0.45, 0.27);
 uniform vec3 soil_b : source_color = vec3(0.56, 0.34, 0.19);
 uniform vec3 tunnel : source_color = vec3(0.24, 0.13, 0.08);
+uniform vec3 rock_a : source_color = vec3(0.47, 0.47, 0.52);
+uniform vec3 rock_b : source_color = vec3(0.33, 0.33, 0.38);
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -61,6 +63,10 @@ float solid_at(vec2 px) {
 	return texture(mask, (px / cell + 0.5) / grid).r;
 }
 
+float hard_at(vec2 px) {
+	return texture(mask, (px / cell + 0.5) / grid).g;
+}
+
 void fragment() {
 	vec2 px = UV * world;
 	float m = solid_at(px);
@@ -77,5 +83,17 @@ void fragment() {
 	hole *= 1.0 - 0.3 * smoothstep(0.4, 0.6, solid_at(px - vec2(0.0, 7.0)));  // overhang shade
 	hole *= mix(0.7, 1.0, 1.0 - smoothstep(0.05, 0.5, m));                    // edge darkening
 
-	COLOR = vec4(mix(hole, soil, solid), 1.0);
+	// Bedrock: cool grey cobbles with dark mortar, outlined, slight bevel.
+	float hm = hard_at(px);
+	float haa = max(fwidth(hm), 0.02);
+	float hard = smoothstep(0.5 - haa, 0.5 + haa, hm);
+	vec3 cob = stones(px / 26.0);
+	vec3 rock = mix(rock_a, rock_b, cob.z) * (0.9 + 0.2 * fbm(px / 10.0));
+	rock = mix(vec3(0.16, 0.15, 0.18), rock, smoothstep(0.03, 0.1, cob.y - cob.x));
+	rock *= 1.0 + 0.25 * (1.0 - smoothstep(0.5, 0.75, hard_at(px + vec2(0.0, -5.0))));
+	float rim = smoothstep(0.5 - haa, 0.5 + haa, hm) - smoothstep(0.62, 0.72, hm);
+	rock = mix(rock, vec3(0.13, 0.08, 0.06), clamp(rim, 0.0, 1.0) * 0.9);
+
+	vec3 col = mix(hole, soil, solid);
+	COLOR = vec4(mix(col, rock, hard), 1.0);
 }

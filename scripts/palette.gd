@@ -13,15 +13,21 @@ const GO := Color("43b047")       # "continue" actions
 const DANGER := Color("e2563b")   # failure ribbon
 const DIM := Color(0.12, 0.06, 0.03, 0.62)
 
-## Pup coat colors. `fur` = main coat, `mask` = muzzle/cheek/brow markings,
-## `ear` = inner ear tint.
+## Pup breeds. Each has its own silhouette and markings, not just a tint:
+##   fur    main coat           mask  muzzle / face markings
+##   ear    inner-ear or ear-flap color
+##   ears   "pointy" | "floppy" | "fluffy"
+##   style  "shiba" (cream lower face), "patch" (eye patch), "tan" (tan brows
+##          and muzzle on a dark coat), "husky" (white face mask with a
+##          forehead stripe), "plain" (soft muzzle only)
+##   tag    a distinct collar-tag hue so matching pairs read at a glance
 const SKINS := [
-	{"name": "Shiba", "fur": Color("e8913a"), "mask": Color("fff1dc"), "ear": Color("ffb4a2")},
-	{"name": "Snowy", "fur": Color("f4e6c8"), "mask": Color("ffffff"), "ear": Color("ffc2cf")},
-	{"name": "Midnight", "fur": Color("2d2a33"), "mask": Color("f1d9b5"), "ear": Color("8a5a6a")},
-	{"name": "Cocoa", "fur": Color("8a5537"), "mask": Color("f6dcc0"), "ear": Color("e9a58f")},
-	{"name": "Ash", "fur": Color("9aa3ad"), "mask": Color("f4f6f8"), "ear": Color("f2b8c6")},
-	{"name": "Honey", "fur": Color("f2c14e"), "mask": Color("fff6dd"), "ear": Color("ffb8a0")},
+	{"name": "Shiba", "fur": Color("f0a03c"), "mask": Color("fff3df"), "ear": Color("ffc9a8"), "ears": "pointy", "style": "shiba", "tag": Color("e63946")},
+	{"name": "Beagle", "fur": Color("f6e2c4"), "mask": Color("fffaf0"), "ear": Color("9a5a32"), "ears": "floppy", "style": "patch", "tag": Color("3d9df2")},
+	{"name": "Rottie", "fur": Color("2e2b35"), "mask": Color("d9955a"), "ear": Color("1f1c25"), "ears": "floppy", "style": "tan", "tag": Color("f2b632")},
+	{"name": "Cocoa", "fur": Color("7a4529"), "mask": Color("f2d3b3"), "ear": Color("5c321d"), "ears": "floppy", "style": "plain", "tag": Color("3fb56b")},
+	{"name": "Husky", "fur": Color("8e99a6"), "mask": Color("f7f9fb"), "ear": Color("f2b8c6"), "ears": "pointy", "style": "husky", "tag": Color("9b6bff")},
+	{"name": "Samoyed", "fur": Color("fbf7f0"), "mask": Color("ffffff"), "ear": Color("ffc6d3"), "ears": "fluffy", "style": "plain", "tag": Color("16b8b0")},
 ]
 
 
@@ -89,8 +95,14 @@ static func style_button(b: Button, fill: Color, font_size := 36, radius := 28) 
 
 ## Soft scale-down on press (~100ms), spring back on release.
 static func _add_press_feedback(b: Button) -> void:
+	if b.has_meta("press_fx"):  # restyling must not stack handlers
+		return
+	b.set_meta("press_fx", true)
 	var center := func() -> void: b.pivot_offset = b.size / 2.0
 	b.resized.connect(center)
+	b.button_down.connect(func() -> void:
+		Feedback.play("tap", randf_range(0.95, 1.08))
+		Feedback.buzz(15, 0.3))
 	b.button_down.connect(func() -> void:
 		b.create_tween().tween_property(b, "scale", Vector2(0.94, 0.94), 0.08))
 	b.button_up.connect(func() -> void:

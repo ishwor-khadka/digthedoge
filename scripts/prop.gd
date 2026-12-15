@@ -69,6 +69,36 @@ func _draw() -> void:
 		"bolt":
 			draw_circle(Vector2.ZERO, 8, Palette.INK)
 			draw_circle(Vector2.ZERO, 5, Color("c9ced6"))
+		"arrows":
+			for side in [-1.0, 1.0]:
+				var tip := Vector2((size.x / 2.0 - 14) * side, 0)
+				draw_colored_polygon(PackedVector2Array([
+					tip, tip - Vector2(12 * side, -7), tip - Vector2(12 * side, 7),
+				]), Color(1, 1, 1, 0.8))
+		"track":
+			var half := size.x / 2.0
+			draw_line(Vector2(-half, 0), Vector2(half, 0), Color(0, 0, 0, 0.35), 8.0, true)
+			for side in [-1.0, 1.0]:
+				draw_circle(Vector2(half * side, 0), 7, Color(0, 0, 0, 0.35))
+		"saw":
+			var r := size.x
+			var teeth := PackedVector2Array()
+			for i in 32:
+				var a := TAU * i / 32.0
+				teeth.append(Vector2(cos(a), sin(a)) * (r if i % 2 == 0 else r * 0.78))
+			draw_colored_polygon(teeth, Color("cfd6df"))
+			var ring := teeth.duplicate()
+			ring.append(teeth[0])
+			draw_polyline(ring, Palette.INK, 2.5, true)
+			draw_circle(Vector2.ZERO, r * 0.55, Color("e2563b"))
+			draw_arc(Vector2.ZERO, r * 0.55, 0, TAU, 24, Palette.INK, 2.5, true)
+			draw_circle(Vector2.ZERO, r * 0.18, Palette.INK)
+			draw_circle(Vector2(-r * 0.2, -r * 0.25), r * 0.1, Color(1, 1, 1, 0.5))
+		"stone":
+			var r := size.x
+			draw_circle(Vector2.ZERO, r, Palette.INK)
+			draw_circle(Vector2.ZERO, r - 4, Color("7a7a85"))
+			draw_circle(Vector2(-0.3 * r, -0.3 * r), 0.3 * r, Color("8f8f9a"))
 		"ring":
 			draw_arc(Vector2.ZERO, size.x, 0, TAU, 48, Color(1, 1, 1, 0.55), 3.0, true)
 		"heart":

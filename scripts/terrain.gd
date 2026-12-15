@@ -16,6 +16,7 @@ const CHUNK := 16      # cells per collision chunk side
 const ISO := 0.5
 
 var _density := PackedFloat32Array()
+var _hard := PackedByteArray()  # 1 = bedrock corner, never dug
 var _img: Image
 var _tex: ImageTexture
 var _tex_dirty := false
@@ -28,7 +29,9 @@ var _dirty_chunks := {}
 func _ready() -> void:
 	_density.resize(CW * CH)
 	_density.fill(1.0)
-	_img = Image.create(CW, CH, false, Image.FORMAT_R8)
+	_hard.resize(CW * CH)
+	_hard.fill(0)
+	_img = Image.create(CW, CH, false, Image.FORMAT_RG8)
 	_img.fill(Color(1, 0, 0))
 	_tex = ImageTexture.create_from_image(_img)
 
@@ -59,6 +62,22 @@ func _ready() -> void:
 		_chunk_shapes.append(cs)
 
 
+## Marks a bedrock blob (union of circles) that can never be dug. Call before
+## digging so pre-carved pockets leave it intact.
+func add_bedrock(blobs: Array) -> void:
+	for blob in blobs:
+		var c: Vector2 = blob[0]
+		var r: float = blob[1]
+		for y in range(maxi(0, floori((c.y - r) / CELL)), mini(CH - 1, ceili((c.y + r) / CELL)) + 1):
+			for x in range(maxi(0, floori((c.x - r) / CELL)), mini(CW - 1, ceili((c.x + r) / CELL)) + 1):
+				if Vector2(x * CELL, y * CELL).distance_to(c) <= r:
+					var i := y * CW + x
+					_hard[i] = 1
+					_density[i] = 1.0
+					_img.set_pixel(x, y, Color(1, 1, 0))
+	_tex_dirty = true
+
+
 ## Removes dirt in a circle. Returns true if anything changed.
 func dig(p: Vector2, r: float) -> bool:
 	var x0 := maxi(0, floori((p.x - r) / CELL) - 1)
@@ -73,7 +92,7 @@ func dig(p: Vector2, r: float) -> bool:
 			var d := Vector2(x * CELL, y * CELL).distance_to(p)
 			var v := clampf((d - r) / CELL + ISO, 0.0, 1.0)
 			var i := y * CW + x
-			if v < _density[i]:
+			if v < _density[i] and _hard[i] == 0:
 				_density[i] = v
 				_img.set_pixel(x, y, Color(v, 0, 0))
 				changed = true

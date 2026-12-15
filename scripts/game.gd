@@ -1,9 +1,11 @@
 extends Node
-## App flow: title screen (pup color picker), levels, HUD and result overlays.
+## App flow: title screen (pup color picker), endless generated levels, HUD
+## and result overlays. After a win the next level loads automatically.
 ## Owns save data (unlocked level, chosen pup color).
 
 const SAVE_PATH := "user://save.cfg"
 const VIEW := Vector2(720, 1280)
+const AUTO_NEXT_SECONDS := 3.0
 
 var current := 0
 var unlocked := 0
@@ -14,6 +16,7 @@ var _title_bg: Terrain
 var _ui: Control
 var _screen: Control
 var _overlay: Control
+var _progress: Label
 
 
 func _ready() -> void:
@@ -68,7 +71,7 @@ func _show_title() -> void:
 	var hero_face := DogeFace.new().configure(skin, false, 62)
 	hero_face.position = Vector2(292, 585)
 	_screen.add_child(hero_face)
-	var girl_face := DogeFace.new().configure((skin + 1) % Palette.SKINS.size(), true, 62)
+	var girl_face := DogeFace.new().configure(skin, true, 62)
 	girl_face.position = Vector2(432, 585)
 	girl_face.mood = DogeFace.Mood.LOVE
 	_screen.add_child(girl_face)
@@ -93,7 +96,7 @@ func _show_title() -> void:
 		b.pressed.connect(func() -> void:
 			skin = i
 			hero_face.set_skin(i)
-			girl_face.set_skin((i + 1) % Palette.SKINS.size())
+			girl_face.set_skin(i)
 			name_label.text = Palette.SKINS[i]["name"]
 			_save())
 		_screen.add_child(b)
@@ -106,6 +109,7 @@ func _show_title() -> void:
 	play.pressed.connect(func() -> void: _start_level(unlocked))
 	_screen.add_child(play)
 	play.grab_focus.call_deferred()
+	_round_button("gear", "Settings", Vector2(600, 24), _open_settings)
 
 
 func _style_skin_button(b: Button) -> void:
@@ -131,10 +135,11 @@ func _style_skin_button(b: Button) -> void:
 func _start_level(index: int) -> void:
 	_clear()
 	current = index
-	_level = Level.new().setup(Levels.ALL[index], skin)
+	_level = Level.new().setup(Levels.generate(index + 1, skin))
 	add_child(_level)
 	_level.won.connect(_on_won)
 	_level.lost.connect(_on_lost)
+	_level.pair_reunited.connect(_on_pair_reunited)
 	_build_hud(_level.data.get("hint", ""))
 
 
@@ -157,6 +162,9 @@ func _build_hud(hint: String) -> void:
 	_screen.add_child(pill)
 	pill.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 26)
 
+	_progress = _label(_screen, "", Rect2(0, 1172, 720, 72), 34, 8)
+	_on_pair_reunited(0, _level.total_pairs())
+
 	if hint != "":
 		var h := _label(_screen, hint, Rect2(40, 112, 640, 90), 28)
 		h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -166,52 +174,79 @@ func _build_hud(hint: String) -> void:
 
 	_round_button("restart", "Restart level (R)", Vector2(600, 1160), func() -> void: _start_level(current))
 	_round_button("home", "Back to title (Esc)", Vector2(24, 1160), _show_title)
+	_round_button("gear", "Settings", Vector2(612, 24), _open_settings, 72)
+
+	var feature: String = _level.data.get("new", "")
+	if feature != "":
+		_show_new_feature(feature)
 
 
-func _round_button(kind: String, tip: String, pos: Vector2, action: Callable) -> void:
+func _round_button(kind: String, tip: String, pos: Vector2, action: Callable, d := 96) -> void:
 	var b := Button.new()
 	b.tooltip_text = tip
 	b.position = pos
-	b.size = Vector2(96, 96)
-	Palette.style_button(b, Palette.WOOD, 30, 48)
+	b.size = Vector2(d, d)
+	Palette.style_button(b, Palette.WOOD, 30, d / 2)
 	b.add_child(Icon.new(kind))
 	b.pressed.connect(action)
 	_screen.add_child(b)
 
 
+func _on_pair_reunited(done: int, total: int) -> void:
+	_progress.text = "Together  %d / %d" % [done, total]
+	_progress.pivot_offset = _progress.size / 2.0
+	if done > 0:
+		_progress.scale = Vector2(1.25, 1.25)
+		_progress.create_tween().tween_property(_progress, "scale", Vector2.ONE, 0.25) \
+			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
 func _on_won() -> void:
-	unlocked = maxi(unlocked, mini(current + 1, Levels.ALL.size() - 1))
+	unlocked = maxi(unlocked, current + 1)
 	_save()
-	var last := current == Levels.ALL.size() - 1
+	var pairs := _level.total_pairs()
+	Feedback.play("win")
+	Feedback.buzz(120, 1.0)
 	var card := _open_overlay("Together again!", Palette.LOVE)
 
-	var faces := Control.new()
-	faces.custom_minimum_size = Vector2(320, 150)
+	# Pups centered in the card: the holder shrinks to its own width and the
+	# container centers it; faces sit symmetrically about the holder's middle.
+	var faces := _centered_holder(Vector2(320, 160))
 	for i in 2:
-		var f := DogeFace.new().configure(skin if i == 0 else (skin + 1) % Palette.SKINS.size(), i == 1, 58)
-		f.position = Vector2(100 + i * 120, 82)
+		var f := DogeFace.new().configure(skin, i == 1, 58)
+		f.position = Vector2(160 + (i * 2 - 1) * 62, 92)
 		f.mood = DogeFace.Mood.LOVE
 		faces.add_child(f)
-	var heart := Prop.new("heart", Vector2(30, 0))
-	heart.position = Vector2(160, 10)
+		_bob(f, i * 0.25)
+	var heart := Prop.new("heart", Vector2(28, 0))
+	heart.position = Vector2(160, 18)
 	faces.add_child(heart)
+	_pulse(heart)
 	card.add_child(faces)
 	card.move_child(faces, 0)
 
-	_card_text(card, "Every pup is home! You cleared all levels." if last
-		else "Level %d of %d cleared" % [current + 1, Levels.ALL.size()])
-	if not last:
-		_card_button(card, "Next level", Palette.GO, func() -> void: _start_level(current + 1))
+	_card_text(card, "Level %d cleared! %d %s reunited." % [current + 1, pairs, "pair" if pairs == 1 else "pairs"])
+	var next := func() -> void: _start_level(current + 1)
+	var next_button := _card_button(card, "Next level", Palette.GO, next)
 	_card_button(card, "Replay", Palette.GOLD, func() -> void: _start_level(current))
 	_card_button(card, "Menu", Palette.WOOD, _show_title)
 
+	# Auto-advance. The tween belongs to the overlay, so Replay/Menu (which
+	# free the overlay) cancel it.
+	var tw := _overlay.create_tween()
+	for s in range(int(AUTO_NEXT_SECONDS), 0, -1):
+		tw.tween_callback(func() -> void: next_button.text = "Next level in %d" % s)
+		tw.tween_interval(1.0)
+	tw.tween_callback(next)
+
 
 func _on_lost(reason: String) -> void:
+	Feedback.play("lose")
+	Feedback.buzz(250, 0.9)
 	var card := _open_overlay("Oh no!", Palette.DANGER)
 	var face := DogeFace.new().configure(skin, false, 60)
 	face.mood = DogeFace.Mood.DIZZY
-	var holder := Control.new()
-	holder.custom_minimum_size = Vector2(160, 140)
+	var holder := _centered_holder(Vector2(160, 140))
 	face.position = Vector2(80, 76)
 	holder.add_child(face)
 	card.add_child(holder)
@@ -221,11 +256,119 @@ func _on_lost(reason: String) -> void:
 	_card_button(card, "Menu", Palette.WOOD, _show_title)
 
 
+func _show_new_feature(key: String) -> void:
+	var f: Dictionary = Levels.FEATURES[key]
+	Feedback.play("new")
+	var card := _open_overlay("New: %s" % f["name"], Palette.GOLD)
+	var holder := _centered_holder(Vector2(200, 150))
+	var demo := _feature_demo(key)
+	demo.position = Vector2(100, 75)
+	holder.add_child(demo)
+	card.add_child(holder)
+	card.move_child(holder, 1)
+	_card_text(card, f["text"])
+	_card_button(card, "Got it!", Palette.GO, _close_overlay)
+
+
+## Small picture of a blocker for the intro card.
+func _feature_demo(key: String) -> Node2D:
+	var root := Node2D.new()
+	match key:
+		"match":
+			for i in 2:
+				var f := DogeFace.new().configure((skin + 2) % Palette.SKINS.size(), i == 1, 40)
+				f.position = Vector2((i * 2 - 1) * 48, 0)
+				root.add_child(f)
+		"crate":
+			root.add_child(Prop.new("crate", Vector2(80, 80)))
+		"spikes":
+			var s := Prop.new("spikes", Vector2(180, 0))
+			s.position = Vector2(0, 30)
+			root.add_child(s)
+		"boulder":
+			root.add_child(Prop.new("boulder", Vector2(44, 0)))
+		"bedrock":
+			for c in [[Vector2(-30, 8), 42.0], [Vector2(28, -4), 48.0], [Vector2(6, 30), 34.0]]:
+				var stone := Prop.new("stone", Vector2(c[1], 0))
+				stone.position = c[0]
+				root.add_child(stone)
+		"slider":
+			root.add_child(Prop.new("track", Vector2(190, 0)))
+			root.add_child(Prop.new("glass", Vector2(130, 20)))
+			root.add_child(Prop.new("arrows", Vector2(130, 20)))
+		"seesaw":
+			var plank := Prop.new("plank", Vector2(180, 16))
+			plank.rotation_degrees = -10
+			root.add_child(Prop.new("pivot"))
+			root.add_child(plank)
+			root.add_child(Prop.new("bolt"))
+		"spinner":
+			var bar := Prop.new("glass", Vector2(160, 18))
+			bar.rotation_degrees = 30
+			root.add_child(bar)
+			root.add_child(Prop.new("bolt"))
+			bar.create_tween().set_loops().tween_property(bar, "rotation", TAU, 1.6).as_relative()
+		"saw":
+			var saw := Prop.new("saw", Vector2(44, 0))
+			root.add_child(saw)
+			saw.create_tween().set_loops().tween_property(saw, "rotation", TAU, 0.6).as_relative()
+	return root
+
+
+func _open_settings() -> void:
+	var card := _open_overlay("Settings", Palette.WOOD)
+	var sound := _card_button(card, "", Palette.GO, func() -> void: pass)
+	var haptics := _card_button(card, "", Palette.GO, func() -> void: pass)
+	var refresh := func() -> void:
+		sound.text = "Sound: %s" % ("On" if Feedback.sound_on else "Off")
+		haptics.text = "Vibration: %s" % ("On" if Feedback.haptics_on else "Off")
+		Palette.style_button(sound, Palette.GO if Feedback.sound_on else Palette.WOOD, 38)
+		Palette.style_button(haptics, Palette.GO if Feedback.haptics_on else Palette.WOOD, 38)
+	refresh.call()
+	sound.pressed.connect(func() -> void:
+		Feedback.sound_on = not Feedback.sound_on
+		refresh.call())
+	haptics.pressed.connect(func() -> void:
+		Feedback.haptics_on = not Feedback.haptics_on
+		Feedback.buzz(60, 0.7)
+		refresh.call())
+	_card_button(card, "Done", Palette.LOVE, _close_overlay)
+
+
+func _close_overlay() -> void:
+	if is_instance_valid(_overlay):
+		_overlay.queue_free()
+		_overlay = null
+
+
+func _centered_holder(size: Vector2) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = size
+	c.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return c
+
+
+func _bob(n: Node2D, delay: float) -> void:
+	var base := n.position
+	var tw := n.create_tween().set_loops()
+	tw.tween_interval(delay)
+	tw.tween_property(n, "position", base + Vector2(0, -8), 0.35).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(n, "position", base, 0.35).set_trans(Tween.TRANS_SINE)
+
+
+func _pulse(n: Node2D) -> void:
+	var tw := n.create_tween().set_loops()
+	tw.tween_property(n, "scale", Vector2(1.25, 1.25), 0.3).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(n, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_SINE)
+
+
 # --- overlay building -------------------------------------------------------
 
 ## Dimmed modal with a cream card and a colored title ribbon. Returns the
 ## card's content column.
 func _open_overlay(title: String, ribbon_color: Color) -> VBoxContainer:
+	_close_overlay()
 	_overlay = _full_rect(Control.MOUSE_FILTER_STOP)
 	_ui.add_child(_overlay)
 	var dim := ColorRect.new()
@@ -283,7 +426,7 @@ func _card_text(col: VBoxContainer, text: String) -> void:
 	col.add_child(l)
 
 
-func _card_button(col: VBoxContainer, text: String, fill: Color, action: Callable) -> void:
+func _card_button(col: VBoxContainer, text: String, fill: Color, action: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(420, 92)
@@ -294,6 +437,7 @@ func _card_button(col: VBoxContainer, text: String, fill: Color, action: Callabl
 	if not _overlay.has_meta("focused"):
 		_overlay.set_meta("focused", true)
 		b.grab_focus.call_deferred()
+	return b
 
 
 # --- small helpers ----------------------------------------------------------
@@ -322,7 +466,7 @@ func _label(parent: Control, text: String, rect: Rect2, font_size: int, outline 
 func _load() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SAVE_PATH) == OK:
-		unlocked = clampi(cfg.get_value("progress", "unlocked", 0), 0, Levels.ALL.size() - 1)
+		unlocked = maxi(0, cfg.get_value("progress", "unlocked", 0))
 		skin = clampi(cfg.get_value("progress", "skin", 0), 0, Palette.SKINS.size() - 1)
 
 
