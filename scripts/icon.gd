@@ -1,42 +1,27 @@
 class_name Icon
-extends Control
-## Vector icons drawn in code. kind: "restart" | "home" | "gear".
+extends TextureRect
+## Button icon from the Kenney Game Icons pack (assets/icons/, CC0), tinted.
+## kind: "restart" | "home" | "gear" (or any file name in assets/icons/).
+
+const FILES := {"restart": "return", "home": "home", "gear": "gear"}
 
 var kind := ""
-var color := Palette.GOLD
+var color := Palette.GOLD:
+	set(value):
+		color = value
+		modulate = value
 
 
 func _init(k := "") -> void:
 	kind = k
+	texture = load("res://assets/icons/%s.png" % FILES.get(k, k))
+	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	modulate = color
 	set_anchors_preset(Control.PRESET_FULL_RECT)
-
-
-func _draw() -> void:
-	var c := size / 2.0
-	var r := minf(size.x, size.y) * 0.24
-	var w := r * 0.34
-	match kind:
-		"restart":
-			var a := deg_to_rad(-60.0)
-			draw_arc(c, r, a, deg_to_rad(250.0), 32, color, w, true)
-			var tip := c + Vector2(cos(a), sin(a)) * r
-			var radial := Vector2(cos(a), sin(a))
-			var back := Vector2(sin(a), -cos(a))
-			draw_colored_polygon(PackedVector2Array([
-				tip + back * r * 0.55, tip + radial * r * 0.5, tip - radial * r * 0.5,
-			]), color)
-		"gear":
-			var teeth := PackedVector2Array()
-			for i in 32:
-				var a := TAU * i / 32.0
-				teeth.append(c + Vector2(cos(a), sin(a)) * r * (1.2 if (i / 2) % 2 == 0 else 0.92))
-			draw_colored_polygon(teeth, color)
-			draw_circle(c, r * 0.42, Palette.WOOD)
-		"home":
-			var roof := PackedVector2Array([
-				c + Vector2(0, -r * 1.15), c + Vector2(r * 1.15, -r * 0.05), c + Vector2(-r * 1.15, -r * 0.05),
-			])
-			draw_colored_polygon(roof, color)
-			draw_rect(Rect2(c + Vector2(-r * 0.8, -r * 0.1), Vector2(r * 1.6, r * 1.15)), color)
-			draw_rect(Rect2(c + Vector2(-r * 0.25, r * 0.4), Vector2(r * 0.5, r * 0.65)), Palette.WOOD)
+	# Icon fills ~56% of the round button, centered.
+	anchor_left = 0.22
+	anchor_top = 0.22
+	anchor_right = 0.78
+	anchor_bottom = 0.78

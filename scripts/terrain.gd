@@ -44,6 +44,9 @@ func _ready() -> void:
 	mat.set_shader_parameter("grid", Vector2(CW, CH))
 	mat.set_shader_parameter("world", Vector2(W, H))
 	mat.set_shader_parameter("cell", float(CELL))
+	mat.set_shader_parameter("soil_tex", preload("res://assets/sprites/terrain/soil.png"))
+	mat.set_shader_parameter("tunnel_tex", preload("res://assets/sprites/terrain/tunnel.png"))
+	mat.set_shader_parameter("rock_tex", preload("res://assets/sprites/terrain/bedrock.png"))
 	view.material = mat
 	add_child(view)
 

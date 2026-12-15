@@ -31,14 +31,43 @@ const SKINS := [
 ]
 
 
+const TITLE_FONT := preload("res://assets/fonts/Fredoka.ttf")
+const BODY_FONT := preload("res://assets/fonts/Nunito.ttf")
+## Text at or below this size counts as small text and uses Nunito.
+const SMALL_TEXT := 32
+
+static var _fonts := {}
+
+
+## Fredoka Bold: titles, buttons and the default for every Control.
+static func title_font() -> Font:
+	return _weighted(TITLE_FONT, 700)
+
+
+## Nunito ExtraBold: small and body text (stays readable and chunky).
+static func body_font() -> Font:
+	return _weighted(BODY_FONT, 800)
+
+
+static func _weighted(base: FontFile, weight: int) -> Font:
+	var key := "%s:%d" % [base.resource_path, weight]
+	if not _fonts.has(key):
+		var f := FontVariation.new()
+		f.base_font = base
+		f.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): weight}
+		_fonts[key] = f
+	return _fonts[key]
+
+
+## Applies the small-text font to a label when its size calls for it.
+static func fit_font(l: Label, font_size: int) -> void:
+	if font_size <= SMALL_TEXT:
+		l.add_theme_font_override("font", body_font())
+
+
 static func make_theme() -> Theme:
-	var font := SystemFont.new()
-	font.font_names = PackedStringArray([
-		"Fredoka", "Fredoka One", "Baloo 2", "Arial Rounded MT Bold", "Nunito", "sans-serif",
-	])
-	font.font_weight = 700
 	var t := Theme.new()
-	t.default_font = font
+	t.default_font = title_font()
 	t.default_font_size = 30
 	t.set_color("font_color", "Label", CREAM)
 	t.set_color("font_outline_color", "Label", INK)
